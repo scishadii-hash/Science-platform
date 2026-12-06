@@ -1,6 +1,6 @@
--- Science Platform: Inorganic Chemistry YouTube playlist
--- Run once in Supabase SQL Editor. This adds 10 lectures and 14 video links.
--- It matches an existing subject by English or Arabic name and stops if the match is ambiguous.
+-- Science Platform: General Chemistry YouTube playlist
+-- Run in Supabase SQL Editor. This adds 10 lectures and 14 video links.
+-- It matches the existing subject named "General Chemistry" and stops if the match is ambiguous.
 do $$
 declare
   v_subject_id uuid;
@@ -33,21 +33,17 @@ declare
 begin
   select id into v_subject_id
   from public.subjects
-  where lower(coalesce(name_en,'')) like '%inorganic%'
-     or lower(coalesce(name_en,'')) like '%chemistry inorganic%'
-     or lower(coalesce(name_ar,'')) like '%غير عضوية%'
+  where lower(trim(coalesce(name_en,''))) = 'general chemistry'
   order by created_at
   limit 2;
 
   if v_subject_id is null then
-    raise exception 'No Inorganic Chemistry subject found. Create the subject first, then run this script again.';
+    raise exception 'No subject named General Chemistry found.';
   end if;
 
   if (select count(*) from public.subjects
-      where lower(coalesce(name_en,'')) like '%inorganic%'
-         or lower(coalesce(name_en,'')) like '%chemistry inorganic%'
-         or lower(coalesce(name_ar,'')) like '%غير عضوية%') > 1 then
-    raise exception 'More than one Inorganic Chemistry subject found. Rename or identify the correct subject before running this script.';
+      where lower(trim(coalesce(name_en,''))) = 'general chemistry') > 1 then
+    raise exception 'More than one General Chemistry subject found. Please identify the correct one before running this script.';
   end if;
 
   for v_position in 1..10 loop
