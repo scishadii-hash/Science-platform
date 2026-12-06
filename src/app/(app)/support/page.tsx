@@ -8,7 +8,7 @@ export default async function SupportPage() {
   const price = process.env.NEXT_PUBLIC_PREMIUM_PRICE;
   const payment = process.env.NEXT_PUBLIC_PAYMENT_INFO;
   const url = process.env.NEXT_PUBLIC_SUPPORT_URL;
-  const safeUrl = url && /^https?:\/\//i.test(url) ? url : null;
+  const safeUrl = url && (url.startsWith("https://") || url.startsWith("http://")) ? url : null;
 
   return (
     <div className="mx-auto max-w-lg space-y-5">
