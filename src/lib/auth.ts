@@ -10,25 +10,18 @@ export type Profile = {
   role: "student" | "moderator" | "admin";
 };
 
-// بترجع المستخدم وبروفايله، ولو مش مسجل بتحوله للدخول
+// وضع الزائر: لا توجد حسابات. المعرّف ثابت للتوافق المؤقت مع الصفحات القديمة فقط.
+const GUEST_ID = "00000000-0000-4000-8000-000000000001";
+
 export async function requireUser() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("id, full_name, avatar_url, level, division, role")
-    .eq("id", user.id)
-    .single();
-
-  return { supabase, user, profile: profile as Profile | null };
+  return {
+    supabase,
+    user: { id: GUEST_ID, email: null },
+    profile: null as Profile | null,
+  };
 }
 
 export async function requireStaff() {
-  const ctx = await requireUser();
-  if (!ctx.profile || ctx.profile.role === "student") redirect("/dashboard");
-  return ctx;
+  redirect("/dashboard");
 }
