@@ -1,19 +1,13 @@
 import Link from "next/link";
-import { requireUser } from "@/lib/auth";
 
 const links = [
   { href: "/dashboard", label: "الرئيسية" },
-  { href: "/subjects", label: "المواد" },
-  { href: "/assistant", label: "المساعد الذكي" },
-  { href: "/planner", label: "المنظم" },
-  { href: "/research", label: "الأبحاث" },
-  { href: "/support", label: "الاشتراك والدعم" },
+  { href: "/subjects", label: "المواد والمحاضرات" },
+  { href: "/planner", label: "منظم الوقت" },
+  { href: "/research", label: "الأبحاث والمصادر" },
 ];
 
-export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { profile } = await requireUser();
-  const isStaff = profile && profile.role !== "student";
-
+export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
@@ -21,19 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Link href="/dashboard" className="font-bold text-brand-700 dark:text-brand-500">
             منصة العلوم
           </Link>
-          <div className="flex items-center gap-2">
-            <Link href="/profile" className="text-sm hover:underline">
-              {profile?.full_name ?? "حسابي"}
-            </Link>
-            {isStaff && (
-              <Link href="/admin" className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">
-                لوحة المشرف
-              </Link>
-            )}
-            <form action="/auth/signout" method="post">
-              <button className="btn-outline px-3 py-1 text-xs">خروج</button>
-            </form>
-          </div>
+          <span className="text-xs text-slate-500">دخول مباشر بدون حساب</span>
         </div>
         <nav className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2 text-sm">
           {links.map((l) => (
