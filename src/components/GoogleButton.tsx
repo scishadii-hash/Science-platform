@@ -4,18 +4,17 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
-export default function GoogleButton({ next = "/dashboard" }: { next?: string }) {
+export default function GoogleButton({
+  next = "/dashboard",
+}: {
+  next?: string;
+}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function signIn() {
     setError(null);
 
-    // اختبار مؤقت: عرض عنوان Supabase المستخدم فعليًا
-    setError("Supabase URL: " + process.env.NEXT_PUBLIC_SUPABASE_URL);
-    return;
-
-    // تسجيل الدخول الأصلي (هنفعّله بعد الاختبار)
     if (
       !process.env.NEXT_PUBLIC_SUPABASE_URL ||
       !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
@@ -37,7 +36,7 @@ export default function GoogleButton({ next = "/dashboard" }: { next?: string })
           },
         });
 
-      if (authError) {
+      if (authError?.message) {
         setError(`تعذر بدء تسجيل Google: ${authError.message}`);
         setLoading(false);
         return;
