@@ -125,7 +125,7 @@ export default function Planner() {
       <section className="card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">خطة الأسبوع</h2><label className="text-sm">ساعات يوميًا <input className="input ms-2 w-20" type="number" min={1} max={12} value={hours} onChange={(e) => setHours(Math.min(12,Math.max(1,Number(e.target.value)||1)))} /></label></div>
         {upcoming.length === 0 ? <p className="text-sm text-slate-500">ضيف امتحاناتك عشان نرتب خطة المذاكرة.</p> : Array.from({length:7},(_,i) => {
-          const day = new Date(today()); day.setDate(day.getDate()+i);
+          const day = today(); day.setDate(day.getDate()+i);
           const relevant = upcoming.filter((e) => parseDate(e.exam_date) >= day);
           const totalWeight = relevant.reduce((sum,e) => sum + e.difficulty*e.lectures_count/Math.max(1,Math.ceil((parseDate(e.exam_date).getTime()-day.getTime())/86400000)),0);
           return <div key={i} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><div className="mb-2 text-sm font-semibold">{day.toLocaleDateString("ar-EG",{weekday:"long",day:"numeric",month:"long"})}</div>{relevant.length===0 ? <p className="text-xs text-slate-500">مفيش امتحانات محتاجة مذاكرة.</p> : <ul className="space-y-1 text-sm">{relevant.map((e) => { const w=e.difficulty*e.lectures_count/Math.max(1,Math.ceil((parseDate(e.exam_date).getTime()-day.getTime())/86400000)); const mins=Math.round((hours*60*w/Math.max(totalWeight,1))/5)*5; return <li key={e.id} className="flex justify-between gap-2"><span>{e.subject_name}</span><span className="text-slate-500">{mins} دقيقة</span></li>; })}</ul>}</div>;
