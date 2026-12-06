@@ -32,11 +32,10 @@ export default function RegisterPage() {
     });
     setLoading(false);
     if (error) {
-      setError(
-        error.message.toLowerCase().includes("already")
-          ? "الإيميل ده مسجل قبل كده. جرب تسجل دخول."
-          : "معرفناش نكمل التسجيل. اتأكد من البيانات وجرب تاني."
-      );
+      const message = error.message.toLowerCase().includes("already")
+        ? "الإيميل ده مسجل قبل كده. جرب تسجل دخول."
+        : `فشل التسجيل من Supabase: ${error.message}`;
+      setError(message);
       return;
     }
     // لو الإيميل متسجل بالفعل Supabase بترجع identities فاضية
