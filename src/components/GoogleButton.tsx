@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 export default function GoogleButton({ next = "/dashboard" }: { next?: string }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  setError("Supabase URL: " + process.env.NEXT_PUBLIC_SUPABASE_URL);
+return;
 
   async function signIn() {
     setError(null);
