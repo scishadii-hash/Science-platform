@@ -1,57 +1,45 @@
 "use client";
 
-import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useEffect, useState } from "react";
 
 export default function LectureActions({
   lectureId,
-  userId,
   initialFav,
   initialDone,
 }: {
   lectureId: string;
-  userId: string;
   initialFav: boolean;
   initialDone: boolean;
 }) {
   const [fav, setFav] = useState(initialFav);
   const [done, setDone] = useState(initialDone);
-  const [busy, setBusy] = useState(false);
 
-  async function toggleFav() {
-    setBusy(true);
-    const supabase = createClient();
-    if (fav) {
-      const { error } = await supabase.from("favorites").delete().eq("user_id", userId).eq("lecture_id", lectureId);
-      if (!error) setFav(false);
-    } else {
-      const { error } = await supabase.from("favorites").insert({ user_id: userId, lecture_id: lectureId });
-      if (!error) setFav(true);
-    }
-    setBusy(false);
+  useEffect(() => {
+    setFav(localStorage.getItem(`science:fav:${lectureId}`) === "1");
+    setDone(localStorage.getItem(`science:done:${lectureId}`) === "1");
+  }, [lectureId]);
+
+  function toggleFav() {
+    const next = !fav;
+    setFav(next);
+    localStorage.setItem(`science:fav:${lectureId}`, next ? "1" : "0");
   }
 
-  async function toggleDone() {
-    setBusy(true);
-    const supabase = createClient();
-    if (done) {
-      const { error } = await supabase.from("progress").delete().eq("user_id", userId).eq("lecture_id", lectureId);
-      if (!error) setDone(false);
-    } else {
-      const { error } = await supabase.from("progress").insert({ user_id: userId, lecture_id: lectureId });
-      if (!error) setDone(true);
-    }
-    setBusy(false);
+  function toggleDone() {
+    const next = !done;
+    setDone(next);
+    localStorage.setItem(`science:done:${lectureId}`, next ? "1" : "0");
   }
 
   return (
     <div className="flex flex-wrap gap-2">
-      <button onClick={toggleDone} disabled={busy} className={done ? "btn" : "btn-outline"}>
+      <button onClick={toggleDone} className={done ? "btn" : "btn-outline"}>
         {done ? "✅ خلصتها" : "علّم إني خلصتها"}
       </button>
-      <button onClick={toggleFav} disabled={busy} className="btn-outline">
+      <button onClick={toggleFav} className="btn-outline">
         {fav ? "★ في المفضلة" : "☆ ضيف للمفضلة"}
       </button>
+      <span className="self-center text-xs text-slate-500">الحفظ على الجهاز ده فقط</span>
     </div>
   );
 }
