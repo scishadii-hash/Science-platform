@@ -1,295 +1,135 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useEffect, useMemo, useState } from "react";
 
-type Exam = {
-  id: string;
-  subject_name: string;
-  exam_date: string;
-  difficulty: number;
-  lectures_count: number;
-};
+type Exam = { id: string; subject_name: string; exam_date: string; difficulty: number; lectures_count: number };
 type Session = { minutes: number; created_at: string };
 
-const BLOCK_MIN = 25;
-const WORK_SEC = 25 * 60;
-const BREAK_SEC = 5 * 60;
+const WORK = 25 * 60;
+const BREAK = 5 * 60;
+const today = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+const parseDate = (s: string) => { const [y,m,d] = s.split("-").map(Number); return new Date(y,m-1,d); };
 
-function parseLocal(d: string) {
-  const [y, m, day] = d.split("-").map(Number);
-  return new Date(y, m - 1, day);
-}
-function startOfToday() {
-  const n = new Date();
-  return new Date(n.getFullYear(), n.getMonth(), n.getDate());
-}
-function dayKey(d: Date) {
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-}
-
-// بيوزع عدد البلوكات على المواد حسب الأولوية بطريقة أكبر باقي
-function distribute(total: number, weights: number[]) {
-  const sum = weights.reduce((a, b) => a + b, 0);
-  if (sum === 0 || total === 0) return weights.map(() => 0);
-  const raw = weights.map((w) => (w / sum) * total);
-  const base = raw.map(Math.floor);
-  let left = total - base.reduce((a, b) => a + b, 0);
-  const order = raw
-    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
-    .sort((a, b) => b.frac - a.frac);
-  for (const { i } of order) {
-    if (left <= 0) break;
-    base[i]++;
-    left--;
-  }
-  return base;
-}
-
-function buildPlan(exams: Exam[], hoursPerDay: number) {
-  const today = startOfToday();
-  const blocksPerDay = Math.max(1, Math.floor((hoursPerDay * 60) / BLOCK_MIN));
-  const days: { date: Date; items: { name: string; blocks: number; daysLeft: number }[] }[] = [];
-
-  for (let i = 0; i < 7; i++) {
-    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
-    // بنذاكر لحد اليوم اللي قبل الامتحان
-    const active = exams
-      .map((e) => ({ e, daysLeft: Math.round((parseLocal(e.exam_date).getTime() - date.getTime()) / 86400000) }))
-      .filter((x) => x.daysLeft >= 1);
-    const weights = active.map((x) => (x.e.difficulty * x.e.lectures_count) / x.daysLeft);
-    const blocks = distribute(blocksPerDay, weights);
-    days.push({
-      date,
-      items: active
-        .map((x, idx) => ({ name: x.e.subject_name, blocks: blocks[idx], daysLeft: x.daysLeft }))
-        .filter((x) => x.blocks > 0),
-    });
-  }
-  return days;
-}
-
-export default function Planner({
-  userId,
-  initialExams,
-  initialSessions,
-}: {
-  userId: string;
-  initialExams: Exam[];
-  initialSessions: Session[];
-}) {
-  const [exams, setExams] = useState<Exam[]>(initialExams);
-  const [sessions, setSessions] = useState<Session[]>(initialSessions);
+export default function Planner() {
+  const [ready, setReady] = useState(false);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
   const [hours, setHours] = useState(4);
-  const [form, setForm] = useState({ subject_name: "", exam_date: "", difficulty: 3, lectures_count: 10 });
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const upcoming = useMemo(
-    () => exams.filter((e) => parseLocal(e.exam_date) >= startOfToday()),
-    [exams]
-  );
-  const plan = useMemo(() => buildPlan(upcoming, hours), [upcoming, hours]);
-
-  async function addExam(e: React.FormEvent) {
-    e.preventDefault();
-    setFormError(null);
-    if (!form.subject_name.trim() || !form.exam_date) return setFormError("اكتب اسم المادة وتاريخ الامتحان.");
-    if (parseLocal(form.exam_date) < startOfToday()) return setFormError("التاريخ ده عدى.");
-    const supabase = createClient();
-    const { data, error } = await supabase
-      .from("exams")
-      .insert({ ...form, subject_name: form.subject_name.trim(), user_id: userId })
-      .select("id, subject_name, exam_date, difficulty, lectures_count")
-      .single();
-    if (error || !data) return setFormError("معرفناش نحفظ الامتحان. جرب تاني.");
-    setExams((x) => [...x, data as Exam].sort((a, b) => a.exam_date.localeCompare(b.exam_date)));
-    setForm({ subject_name: "", exam_date: "", difficulty: 3, lectures_count: 10 });
-  }
-
-  async function removeExam(id: string) {
-    const supabase = createClient();
-    const { error } = await supabase.from("exams").delete().eq("id", id).eq("user_id", userId);
-    if (!error) setExams((x) => x.filter((e) => e.id !== id));
-  }
-
-  // ===== بومودورو =====
-  const [phase, setPhase] = useState<"work" | "break">("work");
-  const [secs, setSecs] = useState(WORK_SEC);
+  const [subject, setSubject] = useState("");
+  const [date, setDate] = useState("");
+  const [difficulty, setDifficulty] = useState(3);
+  const [lectures, setLectures] = useState(10);
+  const [error, setError] = useState("");
+  const [phase, setPhase] = useState<"work"|"break">("work");
+  const [seconds, setSeconds] = useState(WORK);
   const [running, setRunning] = useState(false);
   const [pomoSubject, setPomoSubject] = useState("");
-  const phaseRef = useRef(phase);
-  phaseRef.current = phase;
-  const subjectRef = useRef(pomoSubject);
-  subjectRef.current = pomoSubject;
+
+  useEffect(() => {
+    try {
+      const savedExams = localStorage.getItem("science:planner:exams");
+      const savedSessions = localStorage.getItem("science:planner:sessions");
+      if (savedExams) setExams(JSON.parse(savedExams));
+      if (savedSessions) setSessions(JSON.parse(savedSessions));
+    } catch { /* تجاهل البيانات المحلية التالفة */ }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    localStorage.setItem("science:planner:exams", JSON.stringify(exams));
+    localStorage.setItem("science:planner:sessions", JSON.stringify(sessions));
+  }, [ready, exams, sessions]);
 
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => setSecs((s) => s - 1), 1000);
-    return () => clearInterval(t);
+    const timer = window.setInterval(() => setSeconds((s) => s - 1), 1000);
+    return () => window.clearInterval(timer);
   }, [running]);
 
   useEffect(() => {
-    if (secs > 0) return;
-    if (phaseRef.current === "work") {
-      // خلصت جلسة مذاكرة: نسجلها
-      const supabase = createClient();
-      supabase
-        .from("study_sessions")
-        .insert({ user_id: userId, minutes: BLOCK_MIN, subject_name: subjectRef.current || null })
-        .then(({ error }) => {
-          if (!error) setSessions((s) => [...s, { minutes: BLOCK_MIN, created_at: new Date().toISOString() }]);
-        });
+    if (seconds > 0) return;
+    if (phase === "work") {
+      setSessions((items) => [...items, { minutes: 25, created_at: new Date().toISOString() }]);
       setPhase("break");
-      setSecs(BREAK_SEC);
+      setSeconds(BREAK);
     } else {
       setPhase("work");
-      setSecs(WORK_SEC);
+      setSeconds(WORK);
       setRunning(false);
     }
-  }, [secs, userId]);
+  }, [seconds, phase]);
 
-  function resetTimer() {
-    setRunning(false);
-    setPhase("work");
-    setSecs(WORK_SEC);
+  function addExam(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (!subject.trim() || !date) return setError("اكتب اسم المادة وتاريخ الامتحان.");
+    if (parseDate(date) < today()) return setError("اختار تاريخ النهارده أو تاريخ بعده.");
+    setExams((items) => [...items, {
+      id: crypto.randomUUID(), subject_name: subject.trim(), exam_date: date,
+      difficulty, lectures_count: lectures,
+    }].sort((a,b) => a.exam_date.localeCompare(b.exam_date)));
+    setSubject(""); setDate(""); setDifficulty(3); setLectures(10);
   }
 
-  const mm = String(Math.floor(secs / 60)).padStart(2, "0");
-  const ss = String(secs % 60).padStart(2, "0");
-
-  // ===== إحصائيات =====
-  const stats = useMemo(() => {
-    const today = startOfToday();
-    const weekAgo = today.getTime() - 6 * 86400000;
-    let week = 0;
-    const days = new Set<string>();
-    for (const s of sessions) {
-      const d = new Date(s.created_at);
-      days.add(dayKey(d));
-      if (d.getTime() >= weekAgo) week += s.minutes;
-    }
-    let streak = 0;
-    const cursor = new Date(today);
-    // لو لسه مذاكرتش النهارده منبدأش العد من إمبارح
-    if (!days.has(dayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
-    while (days.has(dayKey(cursor))) {
-      streak++;
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    return { week, streak };
-  }, [sessions]);
-
-  const dayNames = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+  const upcoming = useMemo(() => exams.filter((e) => parseDate(e.exam_date) >= today()), [exams]);
+  const weekMinutes = sessions.filter((s) => Date.now() - new Date(s.created_at).getTime() <= 7*86400000)
+    .reduce((sum,s) => sum + s.minutes, 0);
+  const mm = String(Math.floor(seconds / 60)).padStart(2,"0");
+  const ss = String(seconds % 60).padStart(2,"0");
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">منظم الوقت</h1>
+      <p className="text-xs text-slate-500">الامتحانات وساعات المذاكرة محفوظة على الجهاز ده فقط.</p>
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <div className="card text-center">
-          <div className="text-3xl font-bold text-brand-600">{Math.round((stats.week / 60) * 10) / 10}</div>
-          <div className="text-sm text-slate-500">ساعة مذاكرة آخر 7 أيام</div>
-        </div>
-        <div className="card text-center">
-          <div className="text-3xl font-bold text-brand-600">{stats.streak}</div>
-          <div className="text-sm text-slate-500">يوم متتالي</div>
-        </div>
-        <div className="card text-center">
-          <div className="text-3xl font-bold text-brand-600">{upcoming.length}</div>
-          <div className="text-sm text-slate-500">امتحان جاي</div>
-        </div>
+        <div className="card text-center"><div className="text-3xl font-bold text-brand-600">{Math.round(weekMinutes/60*10)/10}</div><div className="text-sm text-slate-500">ساعة مذاكرة آخر 7 أيام</div></div>
+        <div className="card text-center"><div className="text-3xl font-bold text-brand-600">{sessions.length}</div><div className="text-sm text-slate-500">جلسة مذاكرة مسجلة</div></div>
+        <div className="card text-center"><div className="text-3xl font-bold text-brand-600">{upcoming.length}</div><div className="text-sm text-slate-500">امتحان قادم</div></div>
       </section>
 
       <section className="card space-y-4 text-center">
-        <h2 className="font-bold">{phase === "work" ? "وقت المذاكرة" : "استراحة"}</h2>
+        <h2 className="font-bold">{phase === "work" ? "وقت المذاكرة" : "وقت الاستراحة"}</h2>
         <div dir="ltr" className="text-6xl font-bold tabular-nums">{mm}:{ss}</div>
-        <input className="input mx-auto max-w-xs" placeholder="بتذاكر إيه؟ (اختياري)" value={pomoSubject}
-          onChange={(e) => setPomoSubject(e.target.value)} />
+        <input className="input mx-auto max-w-xs" placeholder="بتذاكر إيه؟ (اختياري)" value={pomoSubject} onChange={(e) => setPomoSubject(e.target.value)} />
         <div className="flex justify-center gap-2">
-          <button className="btn" onClick={() => setRunning((r) => !r)}>{running ? "إيقاف مؤقت" : "ابدأ"}</button>
-          <button className="btn-outline" onClick={resetTimer}>إعادة</button>
+          <button className="btn" onClick={() => setRunning((v) => !v)}>{running ? "إيقاف مؤقت" : "ابدأ"}</button>
+          <button className="btn-outline" onClick={() => { setRunning(false); setPhase("work"); setSeconds(WORK); }}>إعادة</button>
         </div>
-        <p className="text-xs text-slate-500">
-          سيب الصفحة مفتوحة وانت بتذاكر. الجلسة بتتسجل لما الـ 25 دقيقة تخلص.
-        </p>
+        <p className="text-xs text-slate-500">جلسة المذاكرة 25 دقيقة وبعدها استراحة 5 دقائق.</p>
       </section>
 
       <section className="card space-y-3">
         <h2 className="font-bold">ضيف امتحان</h2>
         <form onSubmit={addExam} className="grid gap-3 sm:grid-cols-2">
-          <input className="input" placeholder="اسم المادة" value={form.subject_name}
-            onChange={(e) => setForm({ ...form, subject_name: e.target.value })} />
-          <input className="input" type="date" dir="ltr" value={form.exam_date}
-            onChange={(e) => setForm({ ...form, exam_date: e.target.value })} />
-          <label className="text-sm">
-            الصعوبة (1 سهلة - 5 صعبة)
-            <select className="input mt-1" value={form.difficulty}
-              onChange={(e) => setForm({ ...form, difficulty: Number(e.target.value) })}>
-              {[1, 2, 3, 4, 5].map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
+          <input className="input" placeholder="اسم المادة" value={subject} onChange={(e) => setSubject(e.target.value)} />
+          <input className="input" type="date" dir="ltr" value={date} onChange={(e) => setDate(e.target.value)} />
+          <label className="text-sm">الصعوبة
+            <select className="input mt-1" value={difficulty} onChange={(e) => setDifficulty(Number(e.target.value))}>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n}</option>)}</select>
           </label>
-          <label className="text-sm">
-            عدد المحاضرات
-            <input className="input mt-1" type="number" min={1} max={100} value={form.lectures_count}
-              onChange={(e) => setForm({ ...form, lectures_count: Math.max(1, Number(e.target.value) || 1) })} />
+          <label className="text-sm">عدد المحاضرات
+            <input className="input mt-1" type="number" min={1} max={100} value={lectures} onChange={(e) => setLectures(Math.max(1, Number(e.target.value)||1))} />
           </label>
-          {formError && <p className="text-sm text-red-600 sm:col-span-2">{formError}</p>}
-          <button className="btn sm:col-span-2">إضافة</button>
+          {error && <p className="text-sm text-red-600 sm:col-span-2">{error}</p>}
+          <button className="btn sm:col-span-2">إضافة الامتحان</button>
         </form>
-
-        {exams.length > 0 && (
-          <ul className="space-y-2 pt-2 text-sm">
-            {exams.map((e) => (
-              <li key={e.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-800">
-                <span>{e.subject_name} · {e.lectures_count} محاضرة · صعوبة {e.difficulty}</span>
-                <span className="flex items-center gap-3">
-                  <span dir="ltr" className="text-slate-500">{e.exam_date}</span>
-                  <button onClick={() => removeExam(e.id)} className="text-red-600 hover:underline">حذف</button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {exams.length > 0 && <ul className="space-y-2 text-sm">{exams.map((exam) => (
+          <li key={exam.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+            <span>{exam.subject_name} · {exam.lectures_count} محاضرة · صعوبة {exam.difficulty}</span>
+            <span className="flex items-center gap-3"><span dir="ltr">{exam.exam_date}</span><button className="text-red-600" onClick={() => setExams((items) => items.filter((x) => x.id !== exam.id))}>حذف</button></span>
+          </li>
+        ))}</ul>}
       </section>
 
       <section className="card space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold">خطة الأسبوع</h2>
-          <label className="flex items-center gap-2 text-sm">
-            ساعات المذاكرة في اليوم
-            <input className="input w-20" type="number" min={1} max={12} value={hours}
-              onChange={(e) => setHours(Math.min(12, Math.max(1, Number(e.target.value) || 1)))} />
-          </label>
-        </div>
-
-        {upcoming.length === 0 ? (
-          <p className="text-sm text-slate-500">ضيف امتحاناتك فوق وهتظهرلك الخطة.</p>
-        ) : (
-          <div className="space-y-3">
-            {plan.map((d) => (
-              <div key={d.date.toISOString()} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                <div className="mb-2 text-sm font-semibold">
-                  {dayNames[d.date.getDay()]} · <span dir="ltr">{d.date.toLocaleDateString("en-GB")}</span>
-                </div>
-                {d.items.length === 0 ? (
-                  <p className="text-sm text-slate-500">مفيش مذاكرة مجدولة.</p>
-                ) : (
-                  <ul className="space-y-1 text-sm">
-                    {d.items.map((it) => (
-                      <li key={it.name} className="flex justify-between">
-                        <span>{it.name}</span>
-                        <span className="text-slate-500">{it.blocks} × 25 دقيقة ({it.blocks * 25} د)</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-        <p className="text-xs text-slate-500">
-          الخطة بتتحسب كل مرة من النهارده، فلو فاتك يوم هتتوزع المذاكرة تلقائي على الأيام الجاية. التوزيع بيعتمد على الصعوبة وعدد المحاضرات وقرب الامتحان.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">خطة الأسبوع</h2><label className="text-sm">ساعات يوميًا <input className="input ms-2 w-20" type="number" min={1} max={12} value={hours} onChange={(e) => setHours(Math.min(12,Math.max(1,Number(e.target.value)||1)))} /></label></div>
+        {upcoming.length === 0 ? <p className="text-sm text-slate-500">ضيف امتحاناتك عشان نرتب خطة المذاكرة.</p> : Array.from({length:7},(_,i) => {
+          const day = new Date(today()); day.setDate(day.getDate()+i);
+          const relevant = upcoming.filter((e) => parseDate(e.exam_date) >= day);
+          const totalWeight = relevant.reduce((sum,e) => sum + e.difficulty*e.lectures_count/Math.max(1,Math.ceil((parseDate(e.exam_date).getTime()-day.getTime())/86400000)),0);
+          return <div key={i} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><div className="mb-2 text-sm font-semibold">{day.toLocaleDateString("ar-EG",{weekday:"long",day:"numeric",month:"long"})}</div>{relevant.length===0 ? <p className="text-xs text-slate-500">مفيش امتحانات محتاجة مذاكرة.</p> : <ul className="space-y-1 text-sm">{relevant.map((e) => { const w=e.difficulty*e.lectures_count/Math.max(1,Math.ceil((parseDate(e.exam_date).getTime()-day.getTime())/86400000)); const mins=Math.round((hours*60*w/Math.max(totalWeight,1))/5)*5; return <li key={e.id} className="flex justify-between gap-2"><span>{e.subject_name}</span><span className="text-slate-500">{mins} دقيقة</span></li>; })}</ul>}</div>;
+        })}
       </section>
     </div>
   );
